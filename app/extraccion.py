@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app import llm
 from app.config import settings
+from app.guardrails import neutralizar
 from app.pdf import agrupar_paginas
 from app.texto import normalizar
 from app.verificacion import Nivel, es_confiable, verificar
@@ -96,7 +97,8 @@ def extraer(paginas: list[str], al_avanzar=None, modelo: str | None = None,
         procesados += 1
         if al_avanzar:
             al_avanzar(procesados, procesados + len(pendientes), bloque)
-        texto = "\n\n".join(f"=== PÁGINA {n} ===\n{paginas[n - 1]}" for n in bloque)
+        # neutralizar: el PDF no puede fabricar sus propias marcas "=== PÁGINA N ===" (guardrail)
+        texto = "\n\n".join(f"=== PÁGINA {n} ===\n{neutralizar(paginas[n - 1])}" for n in bloque)
         try:
             datos = llm.generar_json(SISTEMA, texto, esquema, modelo=modelo, think=think)
         except llm.RespuestaTruncada:

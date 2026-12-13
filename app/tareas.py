@@ -10,7 +10,7 @@ from threading import Lock
 
 from app import db
 from app.bases import hallazgos_vigentes, procesar_bases
-from app import conveniencia, rag
+from app import conveniencia, correo, rag
 from app.db import Licitacion
 
 
@@ -93,7 +93,7 @@ REVISION = "__revision__"  # clave del estado de la revisión de Mercado Públic
 
 
 def revisar_mercado_publico() -> None:
-    """Lo mismo que python -m scripts.ingesta, lanzado desde el panel: ingesta + puntaje con la ficha."""
+    """Lo mismo que python -m scripts.ingesta, lanzado desde el panel: ingesta, puntaje con la ficha y correos."""
     from app.conveniencia import puntuar_sin_puntaje
     from app.ingesta import ejecutar, similitud_configurada
 
@@ -114,6 +114,10 @@ def revisar_mercado_publico() -> None:
             puntuadas, errores = puntuar_sin_puntaje(s, al_avanzar=avance_puntaje)
             if puntuadas:
                 resumen += f"; {len(puntuadas)} con puntaje nuevo"
+            _actualizar(REVISION, descripcion="Enviando los avisos por correo")
+            envio = correo.enviar_pendientes(s)
+            if envio.configurado and (envio.enviados or envio.fallidos):
+                resumen += f"; {envio}"
         _actualizar(REVISION, descripcion=resumen, terminada=True,
                     error="; ".join(r.errores + errores)[:300])
     except Exception as error:

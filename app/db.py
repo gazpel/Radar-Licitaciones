@@ -13,6 +13,7 @@ Tablas:
 - HallazgoGuardado: requisitos, plazos, etc. extraídos de las bases, con su nivel de verificación.
 - Fragmento: trozos de las bases con su embedding, para responder preguntas (RAG, app/rag.py).
 - Pregunta: cada pregunta hecha a las bases, con su respuesta, citas y nivel de verificación.
+- Aviso: cada correo enviado (o que falló): avisos antes del cierre y resumen diario. Evita repetirlos.
 """
 from datetime import datetime
 from pathlib import Path
@@ -80,6 +81,8 @@ class Extraccion(SQLModel, table=True):
     segundos: float
     fecha: NaiveDatetime = Field(default_factory=datetime.now)
     en_curso: bool | None = False  # True mientras se leen las bases (los hallazgos se guardan por bloque)
+    # Texto de las bases que parece dirigido a una IA (posible inyección de prompt), ver app/guardrails.py
+    alertas: list[dict] | None = Field(default=None, sa_column=Column(JSON))
 
 
 class HallazgoGuardado(SQLModel, table=True):
@@ -116,6 +119,19 @@ class Pregunta(SQLModel, table=True):
     fragmentos: list[int] = Field(default_factory=list, sa_column=Column(JSON))  # páginas de lo recuperado
     modelo: str
     segundos: float
+    fecha: NaiveDatetime = Field(default_factory=datetime.now)
+    bloqueo: str | None = ""  # por qué la bloquearon los guardrails (vacío = no se bloqueó)
+    guardian: dict | None = Field(default=None, sa_column=Column(JSON))  # veredicto de Granite Guardian
+
+
+class Aviso(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    clave: str = Field(index=True)  # qué aviso es: "cierre-3d:<código>", "resumen:2026-12-07" o "prueba:..."
+    licitacion_codigo: str | None = Field(default=None, index=True)
+    destinatario: str
+    asunto: str
+    enviado: bool  # False = falló el envío (se reintenta en la próxima revisión)
+    error: str = ""
     fecha: NaiveDatetime = Field(default_factory=datetime.now)
 
 

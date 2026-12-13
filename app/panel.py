@@ -14,7 +14,8 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from sqlmodel import col, or_, select
 from fastapi.templating import Jinja2Templates
 
-from app import db, descargas, mercadopublico, rag, tareas
+from app import correo, db, descargas, mercadopublico, rag, tareas
+from app.config import settings
 from app.bases import hallazgos_vigentes, ultima_extraccion
 from app.db import Licitacion
 from app.conveniencia import PUNTAJE_PARA_BASES
@@ -187,8 +188,9 @@ def preguntar(codigo: str, segundo_plano: BackgroundTasks, pregunta: str = Form(
     with db.sesion() as s:
         if ultima_extraccion(s, codigo) is None:
             raise HTTPException(status_code=409, detail="Primero hay que leer las bases de esta licitación")
-    tareas.iniciar(codigo, f"Pregunta: «{pregunta}». Se buscan los fragmentos más relevantes de las bases y el "
-                           "modelo local redacta la respuesta con su cita (unos 20 a 30 segundos)",
+    tareas.iniciar(codigo, f"Pregunta: «{pregunta}». Se revisa que sea segura (guardrails), se buscan los "
+                           "fragmentos más relevantes de las bases y el modelo local redacta la respuesta con su "
+                           "cita (unos 20 a 30 segundos)",
                    "Buscando respuesta", ancla="ultima-respuesta")
     segundo_plano.add_task(tareas.responder_pregunta, codigo, pregunta)
     return RedirectResponse(f"/licitacion/{codigo}#preguntas", status_code=303)
@@ -264,3 +266,41 @@ def recalcular_conveniencia(codigo: str, segundo_plano: BackgroundTasks):
                                "(unos 10 a 30 segundos)", "Calculando la conveniencia")
         segundo_plano.add_task(tareas.calcular_conveniencia, codigo)
     return RedirectResponse(f"/licitacion/{codigo}", status_code=303)
+
+
+# ---------- Avisos por correo (HU-09) ----------
+
+@router.get("/avisos", include_in_schema=False)
+def avisos(request: Request, mensaje: str = "", error: bool = False):
+    with db.sesion() as s:
+        pendientes = correo.avisos_de_cierre(s) if correo.configurado() else []
+        historial = correo.historial(s)
+    return plantillas.TemplateResponse(request, "avisos.html", {
+        "configurado": correo.configurado(), "destinatario": correo.destinatario(),
+        "servidor": f"{settings.smtp_usuario} ({settings.smtp_servidor})", "dias": correo.dias_de_aviso()[::-1],
+        "pendientes": pendientes, "historial": historial, "puntaje_para_bases": PUNTAJE_PARA_BASES,
+        "mensaje": mensaje[:300], "error": error,
+    })
+
+
+def _volver_a_avisos(mensaje: str, error: bool = False) -> RedirectResponse:
+    from urllib.parse import urlencode
+    return RedirectResponse("/avisos?" + urlencode({"mensaje": mensaje, "error": int(error)}), status_code=303)
+
+
+@router.post("/avisos/enviar", include_in_schema=False)
+def enviar_avisos():
+    with db.sesion() as s:
+        r = correo.enviar_pendientes(s)
+    return _volver_a_avisos(str(r), error=bool(r.fallidos) or not r.configurado)
+
+
+@router.post("/avisos/prueba", include_in_schema=False)
+def correo_de_prueba():
+    if not correo.configurado():
+        return _volver_a_avisos("El correo no está configurado", error=True)
+    with db.sesion() as s:
+        aviso = correo.enviar_prueba(s)
+        if aviso.enviado:
+            return _volver_a_avisos(f"Correo de prueba enviado a {aviso.destinatario}")
+        return _volver_a_avisos(f"No se pudo enviar: {aviso.error}", error=True)

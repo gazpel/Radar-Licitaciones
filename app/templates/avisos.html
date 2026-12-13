@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titulo %}Avisos · Radar de Licitaciones{% endblock %}
+{% block contenido %}
+<h1>Avisos por correo</h1>
+<p class="sutil">Después de cada revisión de Mercado Público, el radar envía un aviso cuando a una licitación de interés
+  (puntaje {{ puntaje_para_bases }} o más, o con las bases leídas) le quedan {{ dias | join(" o ") }} días para cerrar,
+  y el resumen del día una vez al día. Cada aviso se envía una sola vez.</p>
+
+{% if mensaje %}<p class="aviso {% if error %}error{% else %}listo{% endif %}">{{ mensaje }}</p>{% endif %}
+
+{% if configurado %}
+<section class="datos">
+  <div><span>Se envían a</span><strong>{{ destinatario }}</strong></div>
+  <div><span>Desde</span><strong>{{ servidor }}</strong></div>
+  <div><span>Avisos pendientes ahora</span><strong>{{ pendientes | length }}</strong></div>
+</section>
+{% if pendientes %}
+<ul>{% for a in pendientes %}<li>Cierra en {{ a.dias }} {{ "día" if a.dias == 1 else "días" }} o menos:
+  <a href="/licitacion/{{ a.licitacion.codigo }}">{{ a.licitacion.nombre | titulo }}</a></li>{% endfor %}</ul>
+{% endif %}
+<div class="ejemplos">
+  <form method="post" action="/avisos/enviar"><button>Enviar avisos pendientes ahora</button></form>
+  <form method="post" action="/avisos/prueba"><button class="secundario">Enviar un correo de prueba</button></form>
+</div>
+{% else %}
+<p class="aviso parcial">El correo no está configurado: completa <code>SMTP_USUARIO</code> y <code>SMTP_CLAVE</code>
+  en el archivo <code>.env</code> (con Gmail, una contraseña de aplicación) y reinicia el panel.
+  Mientras tanto no se envía nada.</p>
+{% endif %}
+
+<h2>Historial</h2>
+{% if historial %}
+<ul class="hallazgos">
+  {% for a in historial %}
+  <li class="{% if a.enviado %}textual{% else %}sin_respaldo{% endif %}">
+    <span class="icono">{% if a.enviado %}✉️{% else %}⚠️{% endif %}</span>
+    <div>{{ a.asunto }}
+      {% if a.licitacion_codigo %}<a class="pagina" href="/licitacion/{{ a.licitacion_codigo }}">{{ a.licitacion_codigo }}</a>{% endif %}
+      <p class="sutil">{{ a.fecha.strftime("%d/%m/%Y %H:%M") }} · {{ a.destinatario }}
+        {% if not a.enviado %}· <span class="etiqueta urgente">No se pudo enviar: {{ a.error }}</span>{% endif %}</p>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="sutil">Todavía no se ha enviado ningún correo.</p>
+{% endif %}
+{% endblock %}

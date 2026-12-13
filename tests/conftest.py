@@ -3,7 +3,14 @@ import pytest
 from sqlmodel import create_engine
 
 from app import db
+from app.config import settings
 from app.db import Empresa
+
+
+@pytest.fixture(autouse=True)
+def sin_guardian(monkeypatch):
+    """Las pruebas no dependen de Ollama: Granite Guardian queda apagado (se prueba aparte)."""
+    monkeypatch.setattr(settings, "guardian_modelo", "")
 
 
 @pytest.fixture

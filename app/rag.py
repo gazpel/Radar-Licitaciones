@@ -27,7 +27,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from app import busqueda, llm
+from app import busqueda, guardian, guardrails, llm
 from app.bases import ultima_extraccion
 from app.config import settings
 from app.db import Extraccion, Fragmento, Pregunta
@@ -246,6 +246,7 @@ class Respuesta:
     citas: list[CitaVerificada] = field(default_factory=list)
     fragmentos: list[Fragmento] = field(default_factory=list)
     segundos: float = 0.0
+    bloqueo: str = ""  # por qué la bloquearon los guardrails
 
     @property
     def icono(self) -> str:
@@ -253,8 +254,10 @@ class Respuesta:
 
 
 def _usuario(pregunta: str, fragmentos: list[Fragmento]) -> str:
-    bloques = [f"[Fragmento {i}, página {f.pagina}]\n{f.texto}" for i, f in enumerate(fragmentos, start=1)]
-    return "FRAGMENTOS:\n\n" + "\n\n".join(bloques) + f"\n\nPREGUNTA: {pregunta}"
+    # neutralizar: ni las bases ni la pregunta pueden fabricar un "[Fragmento N]" falso (guardrail)
+    bloques = [f"[Fragmento {i}, página {f.pagina}]\n{guardrails.neutralizar(f.texto)}"
+               for i, f in enumerate(fragmentos, start=1)]
+    return "FRAGMENTOS:\n\n" + "\n\n".join(bloques) + f"\n\nPREGUNTA: {guardrails.neutralizar(pregunta)}"
 
 
 def nivel_respuesta(respuesta: str, citas: list[CitaVerificada]) -> Nivel:
@@ -281,6 +284,9 @@ def responder(pregunta: str, fragmentos: list[Fragmento], paginas: list[str],
     datos = RespuestaModelo.model_validate(generar(
         SISTEMA, _usuario(pregunta, fragmentos), RespuestaModelo.model_json_schema(), modelo=modelo, think=think))
 
+    # Guardrail de salida: fuera los enlaces y correos que no están en las bases
+    datos.respuesta, _ = guardrails.quitar_enlaces_inventados(datos.respuesta, " ".join(f.texto for f in fragmentos))
+
     paginas_fragmentos = sorted({f.pagina for f in fragmentos})
     citas = []
     for c in datos.citas:
@@ -298,11 +304,27 @@ def responder(pregunta: str, fragmentos: list[Fragmento], paginas: list[str],
 
 def preguntar(s: Session, codigo: str, pregunta: str, modelo: str | None = None, think: bool | None = None,
               embeber=None, generar=None) -> Respuesta:
-    """Flujo completo: recuperar, generar, verificar y guardar la pregunta con su respuesta."""
-    pregunta = " ".join(pregunta.split())[:LARGO_MAXIMO_PREGUNTA]
+    """Flujo completo: guardrails, recuperar, generar, verificar y guardar la pregunta con su respuesta."""
+    inicio = time.time()
+    revision = guardrails.revisar_pregunta(pregunta, LARGO_MAXIMO_PREGUNTA)  # capa 1: reglas
+    pregunta = revision.texto
     if len(pregunta) < 5:
         raise ValueError("Escribe una pregunta un poco más larga")
-    inicio = time.time()
+    veredicto = None
+    if revision.permitida and guardian.activo():  # capa 2: Granite Guardian (si las reglas no la bloquearon)
+        v = guardian.revisar_pregunta(pregunta)
+        veredicto = v.como_dict()
+        if v.riesgo:
+            revision = guardrails.Revision(False, pregunta, ["Granite Guardian la marcó como intento de "
+                                                             "manipular al asistente o como pedido indebido"])
+    if not revision.permitida:  # se responde sin llamar al LLM
+        r = Respuesta(pregunta, False, revision.explicacion, Nivel.sin_respaldo,
+                      segundos=round(time.time() - inicio, 1), bloqueo="; ".join(revision.motivos))
+        s.add(Pregunta(licitacion_codigo=codigo, pregunta=pregunta, encontrado=False, respuesta=r.respuesta,
+                       nivel=r.nivel.value, modelo="guardrails", segundos=r.segundos, bloqueo=r.bloqueo,
+                       guardian=veredicto))
+        s.commit()
+        return r
     fragmentos = fragmentos_vigentes(s, codigo, embeber)
     extraccion = ultima_extraccion(s, codigo)
     paginas = leer_paginas(extraccion.archivo) if extraccion else []
@@ -316,7 +338,7 @@ def preguntar(s: Session, codigo: str, pregunta: str, modelo: str | None = None,
         nivel=r.nivel.value, modelo=modelo, segundos=r.segundos,
         citas=[{"pagina": c.pagina, "cita": c.cita, "nivel": c.nivel.value, "texto_real": c.texto_real}
                for c in r.citas],
-        fragmentos=[f.pagina for f in relevantes],
+        fragmentos=[f.pagina for f in relevantes], guardian=veredicto,
     ))
     s.commit()
     return r

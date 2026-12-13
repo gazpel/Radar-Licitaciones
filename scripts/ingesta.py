@@ -4,13 +4,14 @@ Uso (desde la carpeta radar-licitaciones, con el entorno virtual activo):
     python -m scripts.ingesta                -> consulta la API, filtra y guarda (se puede repetir sin duplicar)
     python -m scripts.ingesta --perfil       -> (re)carga el perfil desde data/empresa_colchoneria.json
     python -m scripts.ingesta --sin-puntaje  -> no calcula el puntaje con la ficha (no usa el LLM)
+    python -m scripts.ingesta --sin-correo   -> no envía los avisos ni el resumen por correo
 
 Al final da un primer puntaje de conveniencia, solo con la ficha, a las abiertas que no tienen:
 así el resumen dice a cuáles conviene descargarles las bases (opción B, provisoria).
 """
 import sys
 
-from app import db
+from app import correo, db
 from app.conveniencia import PUNTAJE_PARA_BASES, puntuar_sin_puntaje
 from app.ingesta import cargar_empresa, ejecutar, similitud_configurada
 
@@ -51,8 +52,7 @@ def main():
             print(f"  [ERROR] {error}")
 
         if "--sin-puntaje" not in sys.argv:
-            print("
-Puntaje de conveniencia con la ficha (sin bases)...")
+            print("\nPuntaje de conveniencia con la ficha (sin bases)...")
             puntuadas, errores = puntuar_sin_puntaje(
                 s, al_avanzar=lambda i, total, codigo: print(f"  Evaluando {i}/{total}: {codigo}", flush=True))
             for lic in puntuadas:
@@ -60,6 +60,15 @@ Puntaje de conveniencia con la ficha (sin bases)...")
                 print(f"  {lic.puntaje}/5 [{marca}] {lic.codigo:<16} {lic.nombre[:60]}")
             for error in errores:
                 print(f"  [ERROR] {error}")
+
+        if "--sin-correo" not in sys.argv:
+            print("\nAvisos por correo (HU-09)...")
+            r_correo = correo.enviar_pendientes(s)
+            for aviso in r_correo.enviados:
+                print(f"  [ENVIADO] {aviso.asunto}")
+            for aviso in r_correo.fallidos:
+                print(f"  [FALLÓ]   {aviso.asunto}: {aviso.error}")
+            print(f"  {r_correo}")
 
 
 if __name__ == "__main__":

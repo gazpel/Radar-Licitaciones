@@ -8,7 +8,8 @@ class Settings(BaseSettings):
     # Segundos de espera entre consultas a la API (evita el error 429)
     mp_pausa: float = 1.0
     db_url: str = "sqlite:///data/radar.db"
-    ollama_url: str = "http://localhost:11434"
+    # 127.0.0.1 y no "localhost": en Windows, "localhost" agrega ~2 s a cada llamada (medido el 18/11/2026)
+    ollama_url: str = "http://127.0.0.1:11434"
     # Modelo por defecto: IBM Granite 4.2 8B (el mejor en el puntaje de conveniencia, comparación del 14/11/2026).
     # Alternativas probadas: "mistral" (citas más precisas) y "gemma4:e2b" (más rápido); con ellas LLM_THINK va vacío.
     llm_model: str = "granite4.2:8b"
@@ -36,6 +37,23 @@ class Settings(BaseSettings):
     llm_think_extraccion: bool | None = None
     # Carpeta donde el navegador guarda las descargas (opción A de la carga de bases). Vacío = Descargas del usuario.
     carpeta_descargas: str = ""
+
+    # Correo (HU-09: avisos antes del cierre y resumen diario). Con Gmail: verificación en 2 pasos activa y una
+    # "contraseña de aplicación" (https://myaccount.google.com/apppasswords) en SMTP_CLAVE, nunca la clave normal.
+    # Sin SMTP_USUARIO o SMTP_CLAVE no se envía nada (el panel avisa que falta configurarlo).
+    smtp_servidor: str = "smtp.gmail.com"
+    smtp_puerto: int = 587  # STARTTLS
+    smtp_usuario: str = ""
+    smtp_clave: str = ""
+    correo_destino: str = ""  # quién recibe los avisos; vacío = el mismo SMTP_USUARIO
+    # Días antes del cierre en que se avisa (una vez por cada uno). "3,1" = a 3 días y el último día.
+    aviso_dias: str = "3,1"
+    # Granite Guardian (segunda capa de guardrails, app/guardian.py). Vacío = solo las reglas de app/guardrails.py
+    # (en el notebook, sin GPU, conviene dejarlo vacío). En CPU para no sacar a Granite de la GPU.
+    guardian_modelo: str = "granite4.1-guardian:8b"
+    guardian_en_cpu: bool = True
+    # Dirección del panel, para los enlaces del correo
+    panel_url: str = "http://127.0.0.1:8000"
 
 
 settings = Settings()

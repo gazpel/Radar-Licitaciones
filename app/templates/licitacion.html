@@ -58,6 +58,13 @@
 <p class="sutil">Leídas el {{ extraccion.fecha.strftime("%d/%m/%Y %H:%M") }} con {{ extraccion.modelo }}
   ({{ extraccion.paginas }} páginas, {{ "%.0f" | format(extraccion.segundos) }} s).</p>
 {% endif %}
+{% if extraccion.alertas %}
+<div class="aviso error">
+  <strong>🛡️ Estas bases traen texto que parece dirigido a una IA</strong> (posible inyección de prompt).
+  El radar lo trató como dato y no como instrucción, pero conviene revisarlo:
+  <ul>{% for a in extraccion.alertas %}<li>pág. {{ a.pagina }}: «{{ a.texto }}» <small>({{ a.motivo }})</small></li>{% endfor %}</ul>
+</div>
+{% endif %}
 <ul class="leyenda">
   {% for clave, (icono, texto) in niveles.items() %}
   <li>{{ icono }} {{ texto }} <strong>({{ conteo[clave] }})</strong></li>
@@ -114,7 +121,7 @@
 <article class="respuesta {{ p.nivel }}{% if loop.first and recien_terminada %} destacada{% endif %}"{% if loop.first %} id="ultima-respuesta"{% endif %}>
   {% if loop.first and recien_terminada %}<p class="nueva-respuesta">Respuesta nueva</p>{% endif %}
   <p class="la-pregunta">{{ p.pregunta }}</p>
-  <p>{% if p.encontrado %}<span title="{{ niveles[p.nivel][1] }}">{{ niveles[p.nivel][0] }}</span>{% else %}<span title="No está en las bases">ℹ️</span>{% endif %} {{ p.respuesta }}
+  <p>{% if p.bloqueo %}<span title="Bloqueada por los guardrails">🛡️</span>{% elif p.encontrado %}<span title="{{ niveles[p.nivel][1] }}">{{ niveles[p.nivel][0] }}</span>{% else %}<span title="No está en las bases">ℹ️</span>{% endif %} {{ p.respuesta }}
     {% if p.nivel == "interpretado" %}<span class="etiqueta urgente">Revisar: tiene datos que no están en la cita</span>{% endif %}
     {% if p.encontrado and p.nivel == "sin_respaldo" %}<span class="etiqueta urgente">Sin respaldo en el PDF: no confíes en esta respuesta</span>{% endif %}
   </p>
@@ -122,7 +129,8 @@
   <blockquote>«{{ c.texto_real or c.cita }}» <span class="pagina">pág. {{ c.pagina }}</span></blockquote>
   {% endfor %}
   <p class="sutil">{{ p.fecha.strftime("%d/%m %H:%M") }} · {{ p.modelo }} · {{ "%.0f" | format(p.segundos) }} s
-    · fragmentos de las páginas {{ p.fragmentos | sort | unique | join(", ") }}</p>
+    {% if p.fragmentos %}· fragmentos de las páginas {{ p.fragmentos | sort | unique | join(", ") }}{% endif %}
+    {% if p.guardian and p.guardian.riesgo is not none %}· revisada por Granite Guardian ({{ "%.0f" | format(p.guardian.segundos) }} s){% endif %}</p>
 </article>
 {% endfor %}
 {% endif %}

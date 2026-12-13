@@ -16,7 +16,9 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import select
 
-from app import db, mercadopublico, panel, rag
+import threading
+
+from app import db, guardian, mercadopublico, panel, rag
 from app.bases import PDFSinTexto, hallazgos_vigentes, procesar_bases, ultima_extraccion
 from app.db import Empresa, Extraccion, HallazgoGuardado, Ingesta, Licitacion, Pregunta
 
@@ -24,6 +26,9 @@ from app.db import Empresa, Extraccion, HallazgoGuardado, Ingesta, Licitacion, P
 @asynccontextmanager
 async def al_iniciar(app: FastAPI):
     db.crear_tablas()
+    # Guardian en CPU tarda ~30 s en cargar: se carga al iniciar, en segundo plano, para que la primera
+    # pregunta no espere (si no está disponible, no pasa nada: quedan las reglas)
+    threading.Thread(target=guardian.precargar, daemon=True).start()
     yield
 
 

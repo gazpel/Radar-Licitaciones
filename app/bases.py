@@ -13,6 +13,7 @@ from app import mercadopublico
 from app.config import settings
 from app.db import Extraccion, HallazgoGuardado, Licitacion
 from app.extraccion import Hallazgo, extraer
+from app.guardrails import alertas_en_bases
 from app.ingesta import datos_licitacion
 from app.pdf import leer_paginas
 
@@ -64,7 +65,7 @@ def procesar_bases(s: Session, codigo: str, ruta_pdf: str | Path, modelo: str | 
     # así el panel muestra los datos a medida que aparecen.
     inicio = time.time()
     extraccion = Extraccion(licitacion_codigo=codigo, archivo=str(destino), paginas=len(paginas),
-                            modelo=modelo, segundos=0, en_curso=True)
+                            modelo=modelo, segundos=0, en_curso=True, alertas=alertas_en_bases(paginas))
     s.add(extraccion)
     s.commit()
     s.refresh(extraccion)
