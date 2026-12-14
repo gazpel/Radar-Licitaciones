@@ -4,8 +4,8 @@ Uso (desde radar-licitaciones, con el entorno virtual activo), unos minutos ante
     python -m scripts.preparar_demo                 -> revisa todo, carga los modelos y respalda la base
     python -m scripts.preparar_demo --restaurar     -> vuelve la base de datos al respaldo (si algo se rompió)
 
-Qué revisa: Ollama encendido, modelos instalados, base de datos con la licitación de la demo
-(bases leídas, fragmentos con embeddings, conveniencia) y el panel en http://localhost:8000.
+Qué revisa: Ollama encendido, modelos instalados (también Guardian y OCR), base de datos con la licitación de
+la demo (bases leídas, fragmentos con embeddings, conveniencia), el correo y el panel en http://localhost:8000.
 """
 import shutil
 import sys
@@ -15,11 +15,11 @@ from pathlib import Path
 import httpx
 from sqlmodel import select
 
-from app import db
+from app import correo, db, guardian
 from app.config import settings
 from app.db import Extraccion, Fragmento, Licitacion
 
-LICITACION_DEMO = "3730-117-L126"  # abierta, con bases leídas (18 páginas)
+LICITACION_DEMO = "3416-109-LE26"  # Eval 3: colchones, abierta hasta el 22/12, bases escaneadas (29 págs., OCR)
 BASE = Path(settings.db_url.removeprefix("sqlite:///"))
 RESPALDO = BASE.with_name("radar_respaldo_demo.db")
 PANEL = "http://localhost:8000"
@@ -44,7 +44,8 @@ def revisar_ollama() -> bool:
         mal("Ollama no responde", "Abre la aplicación Ollama (menú Inicio) y vuelve a correr este script")
         return False
     ok("Ollama encendido")
-    necesarios = {settings.llm_model, settings.embed_model, settings.llm_model_extraccion or settings.llm_model}
+    necesarios = {settings.llm_model, settings.embed_model, settings.llm_model_extraccion or settings.llm_model,
+                  settings.guardian_modelo, settings.ocr_modelo} - {""}
     for nombre in sorted(necesarios):
         if nombre in modelos or f"{nombre}:latest" in modelos:
             ok(f"modelo {nombre} instalado")
@@ -67,6 +68,10 @@ def cargar_modelos() -> None:
             ok(f"{nombre} cargado en {time.time() - inicio:.0f} s (queda {settings.llm_keep_alive_minutos} min)")
         except httpx.HTTPError as error:
             mal(f"no se pudo cargar {nombre}: {error}", "Revisa que Ollama esté encendido")
+    if guardian.activo():
+        inicio = time.time()
+        guardian.precargar()  # en CPU: así la primera pregunta de la demo no espera la carga de Guardian
+        ok(f"{settings.guardian_modelo} cargado (en CPU) en {time.time() - inicio:.0f} s")
 
 
 def revisar_datos() -> None:
@@ -99,8 +104,16 @@ def revisar_datos() -> None:
             mal("falta la conveniencia con las bases", "Botón «Recalcular conveniencia» en el panel")
 
 
+def revisar_correo() -> None:
+    print("\n4. Avisos por correo")
+    if correo.configurado():
+        ok(f"correo configurado: los avisos van a {correo.destinatario()}")
+    else:
+        mal("el correo no está configurado", "Completa SMTP_USUARIO y SMTP_CLAVE en el .env (contraseña de aplicación)")
+
+
 def revisar_panel() -> None:
-    print("\n4. Panel web")
+    print("\n5. Panel web")
     try:
         httpx.get(PANEL, timeout=5).raise_for_status()
         ok(f"panel respondiendo en {PANEL}")
@@ -120,6 +133,7 @@ def main():
     if revisar_ollama():
         cargar_modelos()
     revisar_datos()
+    revisar_correo()
     revisar_panel()
     if BASE.exists():
         shutil.copyfile(BASE, RESPALDO)

@@ -27,7 +27,7 @@
 </p>
 {% endif %}
 
-<h2>Conveniencia</h2>
+<h2 id="conveniencia">Conveniencia</h2>
 {% if l.conveniencia %}
 <div class="conveniencia">
   <div class="puntaje grande p{{ l.puntaje }}">{{ l.puntaje }}<small>/5</small></div>
@@ -49,7 +49,7 @@
   <button {% if en_curso %}disabled{% endif %}>{% if l.conveniencia %}Recalcular{% else %}Calcular{% endif %} conveniencia</button>
 </form>
 
-<h2>Requisitos y datos de las bases</h2>
+<h2 id="datos">Requisitos y datos de las bases</h2>
 {% if extraccion %}
 {% if extraccion.en_curso %}
 <p class="aviso parcial">Leyendo las bases con {{ extraccion.modelo }} ({{ extraccion.paginas }} páginas):
@@ -81,7 +81,7 @@
   <a href="#preguntas">Ir a las preguntas ↓</a>
 </p>
 {% for tipo, nombre in tipos.items() if grupos[tipo] %}
-<details class="grupo">
+<details class="grupo"{% if request.query_params.get("abrir") in (tipo, "todo") %} open{% endif %}>
 <summary>{{ nombre }} <span class="cuantos">({{ grupos[tipo] | length }})</span></summary>
 <ul class="hallazgos">
   {% for h in grupos[tipo] %}

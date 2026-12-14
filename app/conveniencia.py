@@ -16,6 +16,11 @@ from app.db import Empresa, Extraccion, HallazgoGuardado, Licitacion, empresa_ac
 # piden para las licitaciones que ya con la ficha obtienen este puntaje o más.
 PUNTAJE_PARA_BASES = 3
 
+# El modelo tiene 8.192 tokens de contexto. Unas bases de 65 páginas dieron 454 datos (18.318 tokens, caso real
+# del 13/12/2026): se entregan los más importantes para decidir hasta este largo (~4.500 tokens) y se avisa el resto.
+LARGO_MAXIMO_DATOS = 13_000
+PRIORIDAD = ["garantia", "plazo", "documento", "requisito", "criterio_evaluacion", "multa", "informacion_general"]
+
 
 class EvaluacionConveniencia(BaseModel):
     puntaje: int = Field(ge=1, le=5, description="1 = no conviene, 5 = conviene mucho")
@@ -66,14 +71,29 @@ def _ficha(licitacion: Licitacion, empresa: Empresa, ahora: datetime) -> str:
     return "\n".join(lineas)
 
 
+def seleccionar_datos(hallazgos: list[HallazgoGuardado], largo_maximo: int = LARGO_MAXIMO_DATOS) -> tuple[list[str], int]:
+    """Las líneas de datos que caben en el contexto, primero las que más pesan para decidir (garantías, plazos...)."""
+    orden = sorted(hallazgos, key=lambda h: (PRIORIDAD.index(h.tipo) if h.tipo in PRIORIDAD else len(PRIORIDAD), h.pagina))
+    lineas, largo = [], 0
+    for h in orden:
+        linea = f"- [{h.tipo}] {h.descripcion} (pág. {h.pagina})"
+        if largo + len(linea) > largo_maximo:
+            break
+        lineas.append(linea)
+        largo += len(linea) + 1
+    return lineas, len(hallazgos) - len(lineas)
+
+
 def evaluar(licitacion: Licitacion, empresa: Empresa, hallazgos: list[HallazgoGuardado],
             ahora: datetime | None = None, modelo: str | None = None,
             think: bool | None = None) -> EvaluacionConveniencia:
     texto = _ficha(licitacion, empresa, ahora or datetime.now())
     confiables = [h for h in hallazgos if h.confiable]
     if confiables:
-        texto += "\n\nDATOS VERIFICADOS EN LAS BASES:\n" + "\n".join(
-            f"- [{h.tipo}] {h.descripcion} (pág. {h.pagina})" for h in confiables)
+        lineas, omitidos = seleccionar_datos(confiables)
+        texto += "\n\nDATOS VERIFICADOS EN LAS BASES:\n" + "\n".join(lineas)
+        if omitidos:
+            texto += f"\n(Se omitieron {omitidos} datos menos importantes, sobre todo de información general.)"
     else:
         texto += "\n\nLas bases todavía no han sido leídas: evalúa solo con la ficha."
     datos = llm.generar_json(SISTEMA, texto, EvaluacionConveniencia.model_json_schema(),

@@ -58,3 +58,19 @@ def test_pregunta_con_ollama_apagado_no_rompe_el_panel(monkeypatch):
     tareas.responder_pregunta("1-9-LE26", "¿Cuál es el plazo?")
     estado = tareas.estado("1-9-LE26")
     assert estado.terminada and "Revisa que Ollama esté abierto" in estado.error
+
+
+def test_bases_con_cientos_de_datos_caben_en_el_contexto_del_puntaje():
+    """Caso real del 13/12/2026: 454 datos de unas bases de 65 páginas no cabían en los 8.192 tokens del modelo."""
+    from app.conveniencia import LARGO_MAXIMO_DATOS, seleccionar_datos
+    from app.db import HallazgoGuardado
+    hallazgos = [HallazgoGuardado(extraccion_id=1, licitacion_codigo="1-1-LE26", tipo="informacion_general",
+                                  descripcion="Se requiere una funda de cojín de 50x50 cm con colores pasteles." * 2,
+                                  cita="x", pagina=40 + i % 20, nivel="textual") for i in range(440)]
+    hallazgos.append(HallazgoGuardado(extraccion_id=1, licitacion_codigo="1-1-LE26", tipo="garantia",
+                                      descripcion="Garantía de fiel cumplimiento del 5%.", cita="x", pagina=60,
+                                      nivel="textual"))
+    lineas, omitidos = seleccionar_datos(hallazgos)
+    assert sum(len(l) + 1 for l in lineas) <= LARGO_MAXIMO_DATOS + 1
+    assert lineas[0].startswith("- [garantia]")  # lo importante para decidir va primero
+    assert omitidos > 0 and len(lineas) + omitidos == 441
