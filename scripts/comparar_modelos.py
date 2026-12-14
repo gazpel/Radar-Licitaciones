@@ -3,6 +3,7 @@
 Uso (desde la carpeta radar-licitaciones, con Ollama encendido):
     python -m scripts.comparar_modelos                      -> todos los modelos con todas las bases
     python -m scripts.comparar_modelos --modelos mistral    -> solo algunos modelos
+    python -m scripts.comparar_modelos --modelos gemma4:e2b --sin-think  -> con el razonamiento desactivado
 
 No toca la base de datos. Deja los resultados en data/resultados/comparacion/.
 """
@@ -26,17 +27,17 @@ BASES = sorted(Path("data/bases").glob("Bases_*.pdf")) + [Path("data/bases/prueb
 SALIDA = Path("data/resultados/comparacion")
 
 
-def correr(modelo: str, think: bool | None, pdf: Path) -> dict:
+def correr(modelo: str, think: bool | None, pdf: Path, etiqueta: str = "") -> dict:
     paginas = leer_paginas(pdf)
     inicio = time.time()
     hallazgos = extraer(paginas, modelo=modelo, think=think)
     segundos = time.time() - inicio
     niveles = Counter(h.nivel.value for h in hallazgos)
-    (SALIDA / f"{pdf.stem}__{modelo.replace(':', '_')}.json").write_text(
+    (SALIDA / f"{pdf.stem}__{modelo.replace(':', '_')}{etiqueta.replace(' ', '_')}.json").write_text(
         json.dumps([h.model_dump(mode="json") for h in hallazgos], ensure_ascii=False, indent=2),
         encoding="utf-8")
     return {
-        "modelo": modelo, "bases": pdf.stem, "paginas": len(paginas), "segundos": round(segundos, 1),
+        "modelo": modelo + etiqueta, "bases": pdf.stem, "paginas": len(paginas), "segundos": round(segundos, 1),
         "hallazgos": len(hallazgos), **{n.value: niveles[n.value] for n in Nivel},
         "confiables": sum(h.confiable for h in hallazgos),
     }
@@ -56,6 +57,7 @@ def tabla_markdown(filas: list[dict]) -> str:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--modelos", nargs="*", default=list(MODELOS))
+    parser.add_argument("--sin-think", action="store_true", help="desactiva el razonamiento (think=false)")
     args = parser.parse_args()
     SALIDA.mkdir(parents=True, exist_ok=True)
 
@@ -64,9 +66,10 @@ def main():
     for modelo in args.modelos:
         for pdf in BASES:
             print(f"{modelo} · {pdf.name}...", flush=True)
-            fila = correr(modelo, MODELOS.get(modelo), pdf)
+            etiqueta = " sin razonar" if args.sin_think else ""
+            fila = correr(modelo, False if args.sin_think else MODELOS.get(modelo), pdf, etiqueta)
             print("   " + "  ".join(f"{ICONO[n]} {fila[n.value]}" for n in Nivel) + f"  ({fila['segundos']:.0f} s)")
-            filas = [f for f in filas if (f["modelo"], f["bases"]) != (modelo, pdf.stem)] + [fila]
+            filas = [f for f in filas if (f["modelo"], f["bases"]) != (fila["modelo"], pdf.stem)] + [fila]
             archivo.write_text(json.dumps(filas, ensure_ascii=False, indent=2), encoding="utf-8")
 
     (SALIDA / "resumen.md").write_text(tabla_markdown(filas) + "\n", encoding="utf-8")

@@ -58,6 +58,10 @@
 <p class="sutil">Leídas el {{ extraccion.fecha.strftime("%d/%m/%Y %H:%M") }} con {{ extraccion.modelo }}
   ({{ extraccion.paginas }} páginas, {{ "%.0f" | format(extraccion.segundos) }} s).</p>
 {% endif %}
+{% if extraccion.paginas_ocr %}
+<p class="aviso parcial">📷 {{ extraccion.paginas_ocr }} de {{ extraccion.paginas }} páginas estaban escaneadas y se leyeron con OCR.
+  En esas páginas las citas se verifican contra el texto del OCR, no contra el PDF original: revisa los números en el PDF.</p>
+{% endif %}
 {% if extraccion.alertas %}
 <div class="aviso error">
   <strong>🛡️ Estas bases traen texto que parece dirigido a una IA</strong> (posible inyección de prompt).
@@ -71,8 +75,14 @@
   {% endfor %}
 </ul>
 
+<p class="acciones-grupos">
+  <button type="button" class="enlace" onclick="document.querySelectorAll('details.grupo').forEach(d => d.open = true)">Abrir todo</button> ·
+  <button type="button" class="enlace" onclick="document.querySelectorAll('details.grupo').forEach(d => d.open = false)">Cerrar todo</button> ·
+  <a href="#preguntas">Ir a las preguntas ↓</a>
+</p>
 {% for tipo, nombre in tipos.items() if grupos[tipo] %}
-<h3>{{ nombre }}</h3>
+<details class="grupo">
+<summary>{{ nombre }} <span class="cuantos">({{ grupos[tipo] | length }})</span></summary>
 <ul class="hallazgos">
   {% for h in grupos[tipo] %}
   <li class="{{ h.nivel }}">
@@ -85,6 +95,7 @@
   </li>
   {% endfor %}
 </ul>
+</details>
 {% endfor %}
 
 {% if ocultos %}

@@ -59,7 +59,9 @@
 
 {% if q %}
 <h2>Resultados para «{{ q }}»</h2>
-<p class="sutil"><a href="/">Volver al resumen</a></p>
+<p class="sutil"><a href="/">Volver al resumen</a> · Si escribes el código de una licitación que el radar no tiene,
+  se trae desde Mercado Público.</p>
+{% if aviso_busqueda %}<p class="aviso error">{{ aviso_busqueda }}</p>{% endif %}
 <ul class="lista">
   {% for l in resultados %}{{ tarjeta(l) }}
   {% else %}<li class="sutil">No hay licitaciones guardadas que coincidan.</li>{% endfor %}

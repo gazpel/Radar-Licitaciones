@@ -1,13 +1,23 @@
 """Lectura de las bases en PDF, conservando el número de página para poder citar."""
+import json
 from pathlib import Path
 
 from pypdf import PdfReader
 
 
 def leer_paginas(ruta: str | Path) -> list[str]:
-    """Devuelve el texto de cada página. La posición en la lista + 1 es el número de página."""
+    """Devuelve el texto de cada página. La posición en la lista + 1 es el número de página.
+
+    Si las páginas escaneadas ya pasaron por OCR (app/ocr.py), se usa ese texto: está en <pdf>.ocr.json.
+    """
     lector = PdfReader(str(ruta))
-    return [(pagina.extract_text() or "").strip() for pagina in lector.pages]
+    paginas = [(pagina.extract_text() or "").strip() for pagina in lector.pages]
+    cache = Path(f"{ruta}.ocr.json")
+    if cache.exists():
+        for numero, texto in json.loads(cache.read_text(encoding="utf-8")).items():
+            if 0 < int(numero) <= len(paginas) and len(paginas[int(numero) - 1]) < len(texto):
+                paginas[int(numero) - 1] = texto
+    return paginas
 
 
 def agrupar_paginas(paginas: list[str], max_caracteres: int) -> list[list[int]]:

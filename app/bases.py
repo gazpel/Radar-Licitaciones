@@ -15,6 +15,7 @@ from app.db import Extraccion, HallazgoGuardado, Licitacion
 from app.extraccion import Hallazgo, extraer
 from app.guardrails import alertas_en_bases
 from app.ingesta import datos_licitacion
+from app import ocr
 from app.pdf import leer_paginas
 
 CARPETA_BASES = Path("data/bases")
@@ -25,15 +26,17 @@ class PDFSinTexto(ValueError):
     """El PDF no tiene texto que leer (escaneado o protegido)."""
 
 
-def registrar_licitacion(s: Session, codigo: str, api=mercadopublico) -> Licitacion:
+def registrar_licitacion(s: Session, codigo: str, api=None,
+                         motivo: str = "agregada a mano al cargar sus bases") -> Licitacion:
     """Devuelve la licitación; si no estaba guardada, la trae desde la API."""
+    api = api or mercadopublico
     licitacion = s.get(Licitacion, codigo)
     if licitacion is not None:
         return licitacion
     detalle = api.detalle(codigo)
     if detalle is None:
         raise ValueError(f"La licitación {codigo} no existe en Mercado Público")
-    licitacion = Licitacion(codigo=codigo, **datos_licitacion(detalle, ["agregada a mano al cargar sus bases"]))
+    licitacion = Licitacion(codigo=codigo, **datos_licitacion(detalle, [motivo]))
     s.add(licitacion)
     s.commit()
     s.refresh(licitacion)
@@ -42,7 +45,7 @@ def registrar_licitacion(s: Session, codigo: str, api=mercadopublico) -> Licitac
 
 def procesar_bases(s: Session, codigo: str, ruta_pdf: str | Path, modelo: str | None = None,
                    think: bool | None = None, al_avanzar=None, api=mercadopublico,
-                   extractor=extraer) -> tuple[Extraccion, list[Hallazgo]]:
+                   extractor=extraer, al_ocr=None, transcriptor=None) -> tuple[Extraccion, list[Hallazgo]]:
     """Guarda el PDF como data/bases/<código>.pdf, extrae los hallazgos y los guarda verificados."""
     registrar_licitacion(s, codigo, api)
 
@@ -50,8 +53,14 @@ def procesar_bases(s: Session, codigo: str, ruta_pdf: str | Path, modelo: str | 
     destino = CARPETA_BASES / f"{codigo}.pdf"
     if Path(ruta_pdf).resolve() != destino.resolve():
         shutil.copyfile(ruta_pdf, destino)
+        ocr.ruta_cache(destino).unlink(missing_ok=True)  # el OCR guardado era de otro archivo
 
     paginas = leer_paginas(destino)
+    # Páginas escaneadas (sin texto): se transcriben con OCR, si está activo
+    sin_texto = [n for n, p in enumerate(paginas, start=1) if len(p) < MIN_CARACTERES_POR_PAGINA]
+    if sin_texto and ocr.activo():
+        ocr.ocr_paginas(destino, sin_texto, al_avanzar=al_ocr, transcriptor=transcriptor)
+        paginas = leer_paginas(destino)
     if sum(len(p) for p in paginas) < MIN_CARACTERES_POR_PAGINA * max(1, len(paginas)):
         raise PDFSinTexto("El PDF casi no tiene texto: puede ser un documento escaneado. Súbelo en otra versión.")
 
@@ -65,12 +74,14 @@ def procesar_bases(s: Session, codigo: str, ruta_pdf: str | Path, modelo: str | 
     # así el panel muestra los datos a medida que aparecen.
     inicio = time.time()
     extraccion = Extraccion(licitacion_codigo=codigo, archivo=str(destino), paginas=len(paginas),
-                            modelo=modelo, segundos=0, en_curso=True, alertas=alertas_en_bases(paginas))
+                            modelo=modelo, segundos=0, en_curso=True, alertas=alertas_en_bases(paginas),
+                            paginas_ocr=len(ocr.paginas_con_ocr(destino)))
     s.add(extraccion)
     s.commit()
     s.refresh(extraccion)
 
     guardados: set[int] = set()
+    uso: dict = {}
 
     def guardar(hallazgos: list[Hallazgo]) -> None:
         for h in hallazgos:
@@ -81,11 +92,13 @@ def procesar_bases(s: Session, codigo: str, ruta_pdf: str | Path, modelo: str | 
                 nivel=h.nivel.value, confiable=h.confiable,
             ))
         extraccion.segundos = round(time.time() - inicio, 1)
+        extraccion.tokens_entrada, extraccion.tokens_salida = uso.get("entrada"), uso.get("salida")
         s.add(extraccion)
         s.commit()
 
     try:
-        hallazgos = extractor(paginas, al_avanzar=al_avanzar, modelo=modelo, think=think, al_hallar=guardar)
+        hallazgos = extractor(paginas, al_avanzar=al_avanzar, modelo=modelo, think=think, al_hallar=guardar,
+                              **({"uso": uso} if extractor is extraer else {}))
     except Exception:
         # Una lectura a medias no debe reemplazar a la anterior: se borra y queda la que había
         s.rollback()

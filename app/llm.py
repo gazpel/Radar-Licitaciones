@@ -32,16 +32,21 @@ def _modelo(nombre: str, think: bool | None, esquema_json: str) -> ChatOllama:
 
 
 def generar_json(sistema: str, usuario: str, esquema: dict, modelo: str | None = None,
-                 think: bool | None = None) -> dict:
+                 think: bool | None = None, uso: dict | None = None) -> dict:
     """Pide al modelo una respuesta que cumpla el esquema JSON entregado (salida estructurada).
 
     Sin `modelo` ni `think` se usan LLM_MODEL y LLM_THINK del .env.
+    `uso` (opcional) acumula los tokens de entrada y salida: así se miden los costos reales (Sprint 7).
     """
     nombre = modelo or settings.llm_model
     if think is None and modelo is None:
         think = settings.llm_think
     chat = _modelo(nombre, think, json.dumps(esquema, sort_keys=True))
     respuesta = chat.invoke([SystemMessage(sistema), HumanMessage(usuario)])
+    if uso is not None and respuesta.usage_metadata:
+        uso["entrada"] = uso.get("entrada", 0) + respuesta.usage_metadata.get("input_tokens", 0)
+        uso["salida"] = uso.get("salida", 0) + respuesta.usage_metadata.get("output_tokens", 0)
+        uso["llamadas"] = uso.get("llamadas", 0) + 1
     if respuesta.response_metadata.get("done_reason") == "length":
         raise RespuestaTruncada(f"La respuesta superó {settings.llm_num_predict} tokens")
     try:

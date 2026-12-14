@@ -58,6 +58,20 @@ def test_con_dos_posibles_bases_pregunta(tmp_path):
     assert len(cands) == 2 and descargas.eleccion_automatica(cands) is None
 
 
+def test_zip_con_la_resolucion_y_las_bases_pregunta(tmp_path):
+    """Caso real del 13/12/2026 (1208129-11-LP26): la resolución menciona el código; las bases, no."""
+    ruta_zip = tmp_path / "Licitaciones_20261213.zip"
+    with zipfile.ZipFile(ruta_zip, "w") as z:
+        z.writestr("1-R.exenta_N73_ApruebaBases.pdf", f"RESOLUCIÓN EXENTA aprueba bases administrativas {CODIGO}")
+        z.writestr("2-Bases.pdf", "BASES ADMINISTRATIVAS Y TÉCNICAS para el suministro de textiles")
+        z.writestr("3-Anexo.pdf", "Formulario de oferta")
+    fecha = (AHORA + timedelta(minutes=1)).timestamp()
+    os.utime(ruta_zip, (fecha, fecha))
+    cands = descargas.candidatos(CODIGO, AHORA, en=tmp_path, leer=leer_falso)
+    assert cands[0].nombre.endswith("2-Bases.pdf")  # primero el que se llama Bases, antes que la resolución
+    assert descargas.eleccion_automatica(cands) is None
+
+
 def test_pdf_de_otra_licitacion_no_se_lee_solo(tmp_path):
     archivo(tmp_path, "Bases.pdf", "Bases administrativas 9999-1-LE26", minutos=1)
     cands = descargas.candidatos(CODIGO, AHORA, en=tmp_path, leer=leer_falso)

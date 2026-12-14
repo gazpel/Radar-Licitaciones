@@ -16,7 +16,9 @@ from fastapi.templating import Jinja2Templates
 
 from app import correo, db, descargas, mercadopublico, rag, tareas
 from app.config import settings
-from app.bases import hallazgos_vigentes, ultima_extraccion
+import re
+
+from app.bases import hallazgos_vigentes, registrar_licitacion, ultima_extraccion
 from app.db import Licitacion
 from app.conveniencia import PUNTAJE_PARA_BASES
 from app.resumen import DIAS_ALERTA, dias_para_cierre, resumen_del_dia, resumen_texto
@@ -26,6 +28,7 @@ router = APIRouter()
 plantillas = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 TAMANO_MAXIMO_PDF = 20 * 1024 * 1024  # 20 MB
+CODIGO_LICITACION = re.compile(r"[0-9]{1,8}-[0-9]{1,5}-[A-Z][A-Z0-9]{1,3}")  # p. ej. 3730-117-L126
 
 TIPOS = {  # en el orden en que se muestran
     "informacion_general": "Información general",
@@ -91,10 +94,17 @@ plantillas.env.filters["tamano"] = _tamano
 @router.get("/", include_in_schema=False)
 def inicio(request: Request, q: str = ""):
     q = " ".join(q.split())[:100]
+    aviso_busqueda = ""
     with db.sesion() as s:
         r = resumen_del_dia(s)
         if q:
             exacta = s.get(Licitacion, q.upper())
+            if exacta is None and CODIGO_LICITACION.fullmatch(q.upper()):
+                # Un código que el radar no tiene (no pasó el filtro o no es del rubro): se trae desde la API
+                try:
+                    exacta = registrar_licitacion(s, q.upper(), motivo="agregada a mano desde el buscador")
+                except (ValueError, mercadopublico.ErrorAPI) as error:
+                    aviso_busqueda = str(error)
             if exacta is not None:  # se escribió un código: directo a la licitación
                 return RedirectResponse(f"/licitacion/{exacta.codigo}", status_code=303)
             patron = f"%{q}%"
@@ -108,7 +118,7 @@ def inicio(request: Request, q: str = ""):
                       if l.codigo not in abiertas]
     return plantillas.TemplateResponse(request, "inicio.html", {
         "r": r, "dias": lambda l: dias_para_cierre(l, r.fecha), "dias_alerta": DIAS_ALERTA,
-        "puntaje_para_bases": PUNTAJE_PARA_BASES, "q": q, "resultados": resultados, "anteriores": anteriores,
+        "puntaje_para_bases": PUNTAJE_PARA_BASES, "q": q, "aviso_busqueda": aviso_busqueda, "resultados": resultados, "anteriores": anteriores,
         "revision": tareas.estado(tareas.REVISION), "revisando": tareas.en_curso(tareas.REVISION),
     })
 

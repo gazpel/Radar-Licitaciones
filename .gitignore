@@ -7,3 +7,5 @@ data/resultados/
 data/*.db
 data/logs/
 .pytest_cache/
+data/descargas/
+data/bases/*.ocr.json

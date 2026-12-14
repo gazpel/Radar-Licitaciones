@@ -33,6 +33,7 @@ PAGINAS_A_REVISAR = 3  # para ver si menciona el código y si son las bases bast
 # Frases que indican que el PDF son las bases (sin tildes ni mayúsculas). Muchas bases son la resolución
 # que las aprueba: "apruébense las bases de licitación". Los anexos también pueden nombrarlas; por eso,
 # si más de un PDF calza, se le pregunta a la persona.
+RESOLUCION = ("aprueba", "resolucion", "exenta", "decreto")  # en el nombre: la resolución, no las bases
 FRASES_DE_BASES = ("bases administrativas", "bases de licitacion", "bases tecnicas", "bases generales",
                    "bases especiales", "aprueba bases", "apruebense las bases", "apruebanse las bases")
 
@@ -45,6 +46,17 @@ class Candidato:
     tamano: int
     menciona_codigo: bool
     parece_bases: bool
+
+    @property
+    def origen(self) -> str:
+        """El ZIP del que salió (o el mismo archivo si no venía comprimido)."""
+        return self.nombre.split(" › ")[0]
+
+    @property
+    def nombre_de_bases(self) -> bool:
+        """El archivo se llama "Bases..." y no es la resolución que las aprueba (caso real, 13/12/2026)."""
+        nombre = normalizar(self.nombre.split(" › ")[-1])
+        return "bases" in nombre and not any(p in nombre for p in RESOLUCION)
 
 
 _esperando: dict[str, datetime] = {}  # código -> desde cuándo se esperan sus bases (en memoria)
@@ -166,11 +178,21 @@ def candidatos(codigo: str, desde: datetime, en: Path | None = None, leer=None) 
             menciona_codigo=codigo.upper() in texto.upper().replace(" ", ""),
             parece_bases="bases" in normalizar(nombre) or any(f in normalizar(texto) for f in FRASES_DE_BASES),
         ))
-    resultado.sort(key=lambda c: (not c.menciona_codigo, not c.parece_bases, -c.fecha.timestamp()))
+    resultado.sort(key=lambda c: (not (c.menciona_codigo or c.nombre_de_bases), not c.nombre_de_bases,
+                                  not c.parece_bases, -c.fecha.timestamp()))
     return resultado
 
 
 def eleccion_automatica(cands: list[Candidato]) -> Candidato | None:
-    """Solo elige si no hay dudas: un único PDF que menciona el código y parece ser las bases."""
+    """Solo elige si no hay dudas: un único PDF que menciona el código y parece ser las bases, sin otro
+    archivo de la misma descarga que también parezca bases.
+
+    Caso real (13/12/2026, 1208129-11-LP26): el ZIP traía la resolución que aprueba las bases (menciona el
+    código) y "2-Bases.pdf" (no lo menciona en sus primeras páginas). Se elegía la resolución, de 4 páginas.
+    """
     seguros = [c for c in cands if c.menciona_codigo and c.parece_bases]
-    return seguros[0] if len(seguros) == 1 else None
+    if len(seguros) != 1:
+        return None
+    elegido = seguros[0]
+    otros = [c for c in cands if c is not elegido and c.origen == elegido.origen and c.parece_bases]
+    return None if otros else elegido

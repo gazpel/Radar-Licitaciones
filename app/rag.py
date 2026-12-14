@@ -275,14 +275,16 @@ def nivel_respuesta(respuesta: str, citas: list[CitaVerificada]) -> Nivel:
 
 
 def responder(pregunta: str, fragmentos: list[Fragmento], paginas: list[str],
-              modelo: str | None = None, think: bool | None = None, generar=None) -> Respuesta:
+              modelo: str | None = None, think: bool | None = None, generar=None, uso: dict | None = None) -> Respuesta:
     """Pide la respuesta al LLM con los fragmentos recuperados y verifica sus citas contra el PDF."""
     inicio = time.time()
     if not fragmentos:
         return Respuesta(pregunta, False, "No hay bases leídas para esta licitación.", Nivel.sin_respaldo)
+    extra = {"uso": uso} if generar is None and uso is not None else {}  # tokens, para medir costos (S7)
     generar = generar or llm.generar_json
     datos = RespuestaModelo.model_validate(generar(
-        SISTEMA, _usuario(pregunta, fragmentos), RespuestaModelo.model_json_schema(), modelo=modelo, think=think))
+        SISTEMA, _usuario(pregunta, fragmentos), RespuestaModelo.model_json_schema(), modelo=modelo, think=think,
+        **extra))
 
     # Guardrail de salida: fuera los enlaces y correos que no están en las bases
     datos.respuesta, _ = guardrails.quitar_enlaces_inventados(datos.respuesta, " ".join(f.texto for f in fragmentos))
@@ -303,7 +305,7 @@ def responder(pregunta: str, fragmentos: list[Fragmento], paginas: list[str],
 
 
 def preguntar(s: Session, codigo: str, pregunta: str, modelo: str | None = None, think: bool | None = None,
-              embeber=None, generar=None) -> Respuesta:
+              embeber=None, generar=None, uso: dict | None = None) -> Respuesta:
     """Flujo completo: guardrails, recuperar, generar, verificar y guardar la pregunta con su respuesta."""
     inicio = time.time()
     revision = guardrails.revisar_pregunta(pregunta, LARGO_MAXIMO_PREGUNTA)  # capa 1: reglas
@@ -331,7 +333,7 @@ def preguntar(s: Session, codigo: str, pregunta: str, modelo: str | None = None,
     relevantes = recuperar(pregunta, fragmentos, embeber=embeber)
     if modelo is None:
         modelo, think = settings.llm_model, settings.llm_think
-    r = responder(pregunta, relevantes, paginas, modelo=modelo, think=think, generar=generar)
+    r = responder(pregunta, relevantes, paginas, modelo=modelo, think=think, generar=generar, uso=uso)
     r.segundos = round(time.time() - inicio, 1)
     s.add(Pregunta(
         licitacion_codigo=codigo, pregunta=pregunta, encontrado=r.encontrado, respuesta=r.respuesta,

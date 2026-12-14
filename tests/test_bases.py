@@ -62,6 +62,36 @@ def test_pdf_sin_texto_se_rechaza(sesion, tmp_path):
         procesar_bases(sesion, "1-1-LE26", vacio, modelo="falso", api=api, extractor=extractor_falso)
 
 
+def test_pdf_escaneado_se_lee_con_ocr(sesion, tmp_path, monkeypatch):
+    """Caso real del 13/12/2026 (3416-109-LE26): bases escaneadas. Con OCR activo, se transcriben y se leen."""
+    from app.config import settings
+    from app.pdf import leer_paginas
+    monkeypatch.setattr(settings, "ocr_modelo", "ocr-falso")
+    escaneado = tmp_path / "escaneado.pdf"
+    escritor = PdfWriter()
+    for _ in range(2):
+        escritor.add_blank_page(width=600, height=800)
+    escritor.write(escaneado)
+    transcritas = []
+
+    def transcriptor(png):
+        transcritas.append(png[:8])
+        return "Garantía de seriedad de la oferta por $500.000, con vigencia de 60 días corridos. " * 2
+
+    extraccion, _ = procesar_bases(sesion, "1-1-LE26", escaneado, modelo="falso",
+                                   api=APIFalsa([detalle("1-1-LE26", "Colchones")]), extractor=extractor_falso,
+                                   transcriptor=transcriptor)
+    assert len(transcritas) == 2 and transcritas[0].startswith(b"\x89PNG")  # cada página va como imagen PNG
+    assert extraccion.paginas_ocr == 2
+    assert "Garantía de seriedad" in leer_paginas(extraccion.archivo)[1]  # el RAG y la verificación ven el OCR
+
+    # Si se carga otro PDF para la misma licitación, el OCR anterior no se mezcla
+    procesar_bases(sesion, "1-1-LE26", PDF_SINTETICO, modelo="falso",
+                   api=APIFalsa([detalle("1-1-LE26", "Colchones")]), extractor=extractor_falso,
+                   transcriptor=transcriptor)
+    assert "Garantía de seriedad de la oferta por $500.000" not in leer_paginas(extraccion.archivo)[1]
+
+
 def test_los_datos_se_guardan_a_medida_que_salen(sesion):
     api = APIFalsa([detalle("1-1-LE26", "Colchones")])
     vistos = []

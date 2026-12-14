@@ -145,3 +145,20 @@ def test_estado_de_una_tarea_para_que_la_pagina_sepa_cuando_recargar(cliente):
     tareas._actualizar("1-1-LE26", terminada=True)
     assert cliente.get("/tarea/1-1-LE26/estado").json()["en_curso"] is False
     tareas._estados.pop("1-1-LE26")
+
+
+def test_buscar_un_codigo_que_no_esta_lo_trae_de_la_api(cliente, monkeypatch):
+    from app import bases
+    from tests.conftest import detalle
+    api = __import__("tests.conftest", fromlist=["APIFalsa"]).APIFalsa([detalle("9999-1-LE26", "Mobiliario escolar")])
+    monkeypatch.setattr(bases, "mercadopublico", api)
+    r = cliente.get("/?q=9999-1-le26", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/licitacion/9999-1-LE26"
+    assert "agregada a mano desde el buscador" in cliente.get("/licitacion/9999-1-LE26").text
+
+
+def test_buscar_un_codigo_inexistente_avisa(cliente, monkeypatch):
+    from app import bases
+    monkeypatch.setattr(bases, "mercadopublico", __import__("tests.conftest", fromlist=["APIFalsa"]).APIFalsa([]))
+    r = cliente.get("/?q=9999-2-LE26")
+    assert r.status_code == 200 and "no existe en Mercado Público" in r.text

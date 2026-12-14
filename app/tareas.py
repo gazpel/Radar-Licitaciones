@@ -37,6 +37,20 @@ def en_curso(codigo: str) -> bool:
     return e is not None and not e.terminada
 
 
+def mensaje_de_error(error: Exception) -> str:
+    """Traduce los errores técnicos más comunes a un mensaje que la PyME entienda (caso borde, Sprint 8)."""
+    texto = f"{type(error).__name__}: {error}"
+    bajo = texto.lower()
+    if "connect" in bajo or "10061" in bajo or "refused" in bajo:
+        return ("No se pudo conectar con el modelo de IA (Ollama). Revisa que Ollama esté abierto y vuelve a "
+                "intentarlo. Lo ya guardado no se perdió.")
+    if "not found" in bajo and "model" in bajo:
+        return f"Falta descargar un modelo de IA en Ollama ({error}). Se descarga con «ollama pull <modelo>»."
+    if "timeout" in bajo or "timed out" in bajo:
+        return "El modelo de IA tardó demasiado en responder (puede estar ocupado con otra tarea). Intenta de nuevo."
+    return str(error) or type(error).__name__
+
+
 def _actualizar(codigo: str, **cambios) -> None:
     with _candado:
         for clave, valor in cambios.items():
@@ -61,15 +75,20 @@ def leer_bases(codigo: str, ruta_pdf: str) -> None:
             _actualizar(codigo, descripcion=f"Leyendo las bases: bloque {i} de {total} "
                                             f"(páginas {bloque[0]}-{bloque[-1]})")
 
+        def avance_ocr(i, total, pagina, segundos):
+            restante = f", quedan ~{segundos / (i - 1) * (total - i + 1) / 60:.0f} min" if i > 1 else ""
+            _actualizar(codigo, descripcion=f"Las bases están escaneadas: leyendo el texto con OCR, página {i} de "
+                                            f"{total}{restante}")
+
         with db.sesion() as s:
-            procesar_bases(s, codigo, ruta_pdf, al_avanzar=avance)
+            procesar_bases(s, codigo, ruta_pdf, al_avanzar=avance, al_ocr=avance_ocr)
             _actualizar(codigo, descripcion="Preparando las bases para responder preguntas (embeddings)")
             rag.fragmentos_vigentes(s, codigo)
         _actualizar(codigo, descripcion="Calculando la conveniencia con los datos de las bases")
         evaluar_y_guardar(codigo)
         _actualizar(codigo, descripcion="Listo", terminada=True)
     except Exception as error:  # se muestra en el panel en vez de perderse en la consola
-        _actualizar(codigo, descripcion="Falló", terminada=True, error=str(error))
+        _actualizar(codigo, descripcion="Falló", terminada=True, error=mensaje_de_error(error))
 
 
 def calcular_conveniencia(codigo: str) -> None:
@@ -77,7 +96,7 @@ def calcular_conveniencia(codigo: str) -> None:
         evaluar_y_guardar(codigo)
         _actualizar(codigo, descripcion="Listo", terminada=True)
     except Exception as error:
-        _actualizar(codigo, descripcion="Falló", terminada=True, error=str(error))
+        _actualizar(codigo, descripcion="Falló", terminada=True, error=mensaje_de_error(error))
 
 
 def responder_pregunta(codigo: str, pregunta: str) -> None:
@@ -86,7 +105,7 @@ def responder_pregunta(codigo: str, pregunta: str) -> None:
             rag.preguntar(s, codigo, pregunta)
         _actualizar(codigo, descripcion="Listo", terminada=True)
     except Exception as error:
-        _actualizar(codigo, descripcion="Falló", terminada=True, error=str(error))
+        _actualizar(codigo, descripcion="Falló", terminada=True, error=mensaje_de_error(error))
 
 
 REVISION = "__revision__"  # clave del estado de la revisión de Mercado Público (no es una licitación)
@@ -121,4 +140,4 @@ def revisar_mercado_publico() -> None:
         _actualizar(REVISION, descripcion=resumen, terminada=True,
                     error="; ".join(r.errores + errores)[:300])
     except Exception as error:
-        _actualizar(REVISION, descripcion="Falló", terminada=True, error=str(error))
+        _actualizar(REVISION, descripcion="Falló", terminada=True, error=mensaje_de_error(error))

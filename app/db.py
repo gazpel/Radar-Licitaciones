@@ -83,6 +83,9 @@ class Extraccion(SQLModel, table=True):
     en_curso: bool | None = False  # True mientras se leen las bases (los hallazgos se guardan por bloque)
     # Texto de las bases que parece dirigido a una IA (posible inyección de prompt), ver app/guardrails.py
     alertas: list[dict] | None = Field(default=None, sa_column=Column(JSON))
+    paginas_ocr: int | None = 0  # páginas escaneadas que se leyeron con OCR (app/ocr.py)
+    tokens_entrada: int | None = None  # tokens usados al leer (para medir costos, Sprint 7)
+    tokens_salida: int | None = None
 
 
 class HallazgoGuardado(SQLModel, table=True):

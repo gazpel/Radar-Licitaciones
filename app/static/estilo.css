@@ -163,3 +163,14 @@ button.secundario { background: transparent; color: var(--acento); border: 1px s
   .conveniencia { flex-direction: column; }
   .tarjeta { gap: 12px; }
 }
+
+/* Grupos de datos de las bases: desplegables, para que las preguntas no queden muy abajo */
+details.grupo { border: 1px solid #ddd; border-radius: 8px; margin: 8px 0; background: #fff; }
+details.grupo > summary { cursor: pointer; font-weight: 600; padding: 10px 14px; list-style: none; }
+details.grupo > summary::-webkit-details-marker { display: none; }
+details.grupo > summary::before { content: "▸"; display: inline-block; width: 1.2em; transition: transform .15s; }
+details.grupo[open] > summary::before { transform: rotate(90deg); }
+details.grupo > summary .cuantos { color: #666; font-weight: 400; }
+details.grupo > .hallazgos { padding: 0 14px 10px; }
+.acciones-grupos { font-size: .9rem; margin: 8px 0; }
+button.enlace { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

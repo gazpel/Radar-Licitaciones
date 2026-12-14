@@ -10,3 +10,6 @@ langchain-ollama
 pytest
 jinja2
 numpy
+openpyxl  # planilla de revisión a mano (scripts/planilla_revision.py)
+pillow  # OCR de bases escaneadas (app/ocr.py)
+pypdfium2  # dibuja las páginas del PDF como imagen para el OCR

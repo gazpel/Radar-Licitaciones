@@ -79,7 +79,7 @@ def _max_caracteres() -> int:
 
 
 def extraer(paginas: list[str], al_avanzar=None, modelo: str | None = None,
-            think: bool | None = None, al_hallar=None) -> list[Hallazgo]:
+            think: bool | None = None, al_hallar=None, uso: dict | None = None) -> list[Hallazgo]:
     """Lee las bases por bloques de páginas y devuelve los hallazgos verificados.
 
     Si la respuesta de un bloque no cabe (se trunca), el bloque se divide en dos y se reintenta.
@@ -100,7 +100,7 @@ def extraer(paginas: list[str], al_avanzar=None, modelo: str | None = None,
         # neutralizar: el PDF no puede fabricar sus propias marcas "=== PÁGINA N ===" (guardrail)
         texto = "\n\n".join(f"=== PÁGINA {n} ===\n{neutralizar(paginas[n - 1])}" for n in bloque)
         try:
-            datos = llm.generar_json(SISTEMA, texto, esquema, modelo=modelo, think=think)
+            datos = llm.generar_json(SISTEMA, texto, esquema, modelo=modelo, think=think, uso=uso)
         except llm.RespuestaTruncada:
             if len(bloque) == 1:
                 continue  # una sola página con demasiados datos: se omite (queda sin hallazgos)

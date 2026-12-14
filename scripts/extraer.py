@@ -34,7 +34,8 @@ def main():
         try:
             extraccion, hallazgos = procesar_bases(
                 s, args.codigo, args.pdf, modelo=args.modelo,
-                think=False if args.sin_think else None, al_avanzar=avance)
+                think=False if args.sin_think else None, al_avanzar=avance,
+                al_ocr=lambda i, total, pagina, seg: print(f"  OCR página {pagina} ({i}/{total}) · {seg:.0f} s", flush=True))
         except PDFSinTexto as error:
             print(f"No se pudo leer: {error}")
             return

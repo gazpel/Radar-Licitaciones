@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # (en el notebook, sin GPU, conviene dejarlo vacío). En CPU para no sacar a Granite de la GPU.
     guardian_modelo: str = "granite4.1-guardian:8b"
     guardian_en_cpu: bool = True
+    # OCR para bases escaneadas (app/ocr.py): ollama pull glm-ocr. Vacío = se rechazan los PDF sin texto.
+    ocr_modelo: str = "glm-ocr"
     # Dirección del panel, para los enlaces del correo
     panel_url: str = "http://127.0.0.1:8000"
 

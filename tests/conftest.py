@@ -11,6 +11,7 @@ from app.db import Empresa
 def sin_guardian(monkeypatch):
     """Las pruebas no dependen de Ollama: Granite Guardian queda apagado (se prueba aparte)."""
     monkeypatch.setattr(settings, "guardian_modelo", "")
+    monkeypatch.setattr(settings, "ocr_modelo", "")  # el OCR también (se prueba con un transcriptor falso)
 
 
 @pytest.fixture
